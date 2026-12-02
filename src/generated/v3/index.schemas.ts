@@ -455,6 +455,62 @@ export interface InlineCommentReply {
   updatedAt: string;
 }
 
+/**
+ * Creation with an anchor measured against the rendered page text, the way the browser creates an inline comment from a text selection.
+
+ */
+export interface CreateInlineCommentByAnchorRequest {
+  /** ID of the page. */
+  pageId: string;
+  /** ID of the page revision the anchor was taken from: the latest revision when the passage was chosen.
+   */
+  anchorOriginRevisionId: string;
+  /** Comment body (markdown). */
+  comment: string;
+  anchor: InlineCommentAnchor;
+}
+
+/**
+ * Creation with a part of the page body markdown, for callers that have the markdown but not the rendered text (for example an AI agent through the GROWI MCP server). The server looks for `markdownQuote` in the body of the latest revision by plain string matching, renders the body, and computes the anchor (`quote`, `prefix`, `suffix`, `approxOffset`) from the rendered text of the chosen occurrence. The stored `quote` is therefore the rendered text (markdown syntax removed), not `markdownQuote` itself, and `anchorOriginRevisionId` is the latest revision. Must not be combined with `anchor` or `anchorOriginRevisionId`.
+
+ */
+export interface CreateInlineCommentByMarkdownQuoteRequest {
+  /** ID of the page. */
+  pageId: string;
+  /** Comment body (markdown). */
+  comment: string;
+  /**
+   * An exact substring of the page body markdown, markdown syntax included (for example `**bold** text`), at most 2000 UTF-16 code units long. Occurrences are counted without overlap.
+
+   * @minLength 1
+   * @maxLength 2000
+   */
+  markdownQuote: string;
+  /**
+   * UTF-16 index in the body where the chosen occurrence of `markdownQuote` starts. Required only when `markdownQuote` occurs more than once: send back the `offset` of one of the candidates returned with the error `inline-comment-quote-ambiguous`, rather than counting characters. When there are more occurrences than the listed candidates, make `markdownQuote` longer so that it occurs fewer times.
+
+   * @minimum 0
+   */
+  markdownOffset?: number;
+  /** ID of the revision the caller read `markdownQuote` from. When given and it is not the latest revision, the request is refused with 409.
+   */
+  revisionId?: string;
+}
+
+/**
+ * One occurrence of `markdownQuote` in the page body markdown.
+ */
+export interface InlineCommentQuoteCandidate {
+  /** UTF-16 index in the body where the occurrence starts; send it as `markdownOffset` to choose this occurrence.
+   */
+  offset: number;
+  /** 1-based line number of the occurrence. */
+  line: number;
+  /** The occurrence with a little of the markdown around it. An occurrence longer than 40 code units is cut and ends with `…`.
+   */
+  snippet: string;
+}
+
 export type ChangeProposalSettingsEnabledOperationTypesItem =
   (typeof ChangeProposalSettingsEnabledOperationTypesItem)[keyof typeof ChangeProposalSettingsEnabledOperationTypesItem];
 
@@ -2729,20 +2785,24 @@ export type PostRepliesByIdForInlineComments201 = {
   inlineCommentReply: InlineCommentReply;
 };
 
-export type PostInlineCommentsBody = {
-  /** ID of the page. */
-  pageId: string;
-  /** ID of the page revision the anchor was taken from: the latest revision when the passage was chosen.
-   */
-  anchorOriginRevisionId: string;
-  /** Comment body (markdown). */
-  comment: string;
-  anchor: InlineCommentAnchor;
-};
+export type PostInlineCommentsBody = CreateInlineCommentByAnchorRequest | CreateInlineCommentByMarkdownQuoteRequest;
 
 export type PostInlineComments201 = {
   inlineComment: InlineComment;
 };
+
+export type PostInlineComments400AllOfArgs = {
+  /** The number of all occurrences of `markdownQuote`. */
+  total?: number;
+  /** @maxItems 20 */
+  candidates?: InlineCommentQuoteCandidate[];
+};
+
+export type PostInlineComments400AllOf = {
+  args?: PostInlineComments400AllOfArgs;
+};
+
+export type PostInlineComments400 = ErrorV3 & PostInlineComments400AllOf;
 
 export type DeleteRepliesByIdForInlineComments200 = { [key: string]: unknown };
 
