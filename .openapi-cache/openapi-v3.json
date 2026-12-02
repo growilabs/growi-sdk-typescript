@@ -759,6 +759,90 @@
           }
         }
       },
+      "CreateInlineCommentByAnchorRequest": {
+        "description": "Creation with an anchor measured against the rendered page text, the way the browser creates an inline comment from a text selection.\n",
+        "type": "object",
+        "required": [
+          "pageId",
+          "anchorOriginRevisionId",
+          "comment",
+          "anchor"
+        ],
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "description": "ID of the page."
+          },
+          "anchorOriginRevisionId": {
+            "type": "string",
+            "description": "ID of the page revision the anchor was taken from: the latest revision when the passage was chosen.\n"
+          },
+          "comment": {
+            "type": "string",
+            "description": "Comment body (markdown)."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/InlineCommentAnchor"
+          }
+        }
+      },
+      "CreateInlineCommentByMarkdownQuoteRequest": {
+        "description": "Creation with a part of the page body markdown, for callers that have the markdown but not the rendered text (for example an AI agent through the GROWI MCP server). The server looks for `markdownQuote` in the body of the latest revision by plain string matching, renders the body, and computes the anchor (`quote`, `prefix`, `suffix`, `approxOffset`) from the rendered text of the chosen occurrence. The stored `quote` is therefore the rendered text (markdown syntax removed), not `markdownQuote` itself, and `anchorOriginRevisionId` is the latest revision. Must not be combined with `anchor` or `anchorOriginRevisionId`.\n",
+        "type": "object",
+        "required": [
+          "pageId",
+          "comment",
+          "markdownQuote"
+        ],
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "description": "ID of the page."
+          },
+          "comment": {
+            "type": "string",
+            "description": "Comment body (markdown)."
+          },
+          "markdownQuote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "An exact substring of the page body markdown, markdown syntax included (for example `**bold** text`), at most 2000 UTF-16 code units long. Occurrences are counted without overlap.\n"
+          },
+          "markdownOffset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 index in the body where the chosen occurrence of `markdownQuote` starts. Required only when `markdownQuote` occurs more than once: send back the `offset` of one of the candidates returned with the error `inline-comment-quote-ambiguous`, rather than counting characters. When there are more occurrences than the listed candidates, make `markdownQuote` longer so that it occurs fewer times.\n"
+          },
+          "revisionId": {
+            "type": "string",
+            "description": "ID of the revision the caller read `markdownQuote` from. When given and it is not the latest revision, the request is refused with 409.\n"
+          }
+        }
+      },
+      "InlineCommentQuoteCandidate": {
+        "description": "One occurrence of `markdownQuote` in the page body markdown.",
+        "type": "object",
+        "required": [
+          "offset",
+          "line",
+          "snippet"
+        ],
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "description": "UTF-16 index in the body where the occurrence starts; send it as `markdownOffset` to choose this occurrence.\n"
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-based line number of the occurrence."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "The occurrence with a little of the markdown around it. An occurrence longer than 40 code units is cut and ends with `…`.\n"
+          }
+        }
+      },
       "ChangeProposalSettings": {
         "type": "object",
         "required": [
@@ -6384,36 +6468,20 @@
           "Comments"
         ],
         "summary": "Create an inline comment",
-        "description": "Creates an origin inline comment anchored to a passage of the page body. See `InlineCommentAnchor` for how the anchor is measured and how it is used when the page is displayed. Requires login, or an access token with the scope `write:features:page`, and permission to view the page. Not available through a share link. Read-only users are refused unless read-only users are allowed to comment.\n",
+        "description": "Creates an origin inline comment anchored to a passage of the page body. The passage is given in one of two ways: an anchor measured against the rendered text (`CreateInlineCommentByAnchorRequest`; see `InlineCommentAnchor` for how the anchor is measured and used when the page is displayed), or a part of the body markdown, from which the server computes the anchor (`CreateInlineCommentByMarkdownQuoteRequest`). Requires login, or an access token with the scope `write:features:page`, and permission to view the page. Not available through a share link. Read-only users are refused unless read-only users are allowed to comment.\n",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "pageId",
-                  "anchorOriginRevisionId",
-                  "comment",
-                  "anchor"
-                ],
-                "properties": {
-                  "pageId": {
-                    "type": "string",
-                    "description": "ID of the page."
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CreateInlineCommentByAnchorRequest"
                   },
-                  "anchorOriginRevisionId": {
-                    "type": "string",
-                    "description": "ID of the page revision the anchor was taken from: the latest revision when the passage was chosen.\n"
-                  },
-                  "comment": {
-                    "type": "string",
-                    "description": "Comment body (markdown)."
-                  },
-                  "anchor": {
-                    "$ref": "#/components/schemas/InlineCommentAnchor"
+                  {
+                    "$ref": "#/components/schemas/CreateInlineCommentByMarkdownQuoteRequest"
                   }
-                }
+                ]
               }
             }
           }
@@ -6438,11 +6506,36 @@
             }
           },
           "400": {
-            "description": "Invalid input, or the caller is a read-only user (code `validation_failed`); an empty `anchor.quote`, or an `anchorOriginRevisionId` of a revision of another page (code `inline-comment-create-failed`).\n",
+            "description": "Invalid input, both `anchor` and `markdownQuote` sent, `markdownOffset` or `revisionId` sent without `markdownQuote`, or the caller is a read-only user (code `validation_failed`); an empty `anchor.quote`, or an `anchorOriginRevisionId` of a revision of another page (code `inline-comment-create-failed`). With `markdownQuote`: it does not occur in the latest revision (code `inline-comment-quote-not-found`); it occurs more than once and `markdownOffset` is not given (code `inline-comment-quote-ambiguous`); no occurrence starts at `markdownOffset` (code `inline-comment-quote-offset-mismatch`); the chosen range shows no text on the page (an image, a formula or markup only) or reaches into a code block drawn as a diagram (`drawio`, `mermaid`, `plantuml`) (code `inline-comment-quote-not-anchorable`). The ambiguous and offset-mismatch errors list the first 20 occurrences in document order in `args.candidates` and the number of all occurrences in `args.total`.\n",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorV3"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorV3"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "args": {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "integer",
+                              "description": "The number of all occurrences of `markdownQuote`."
+                            },
+                            "candidates": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "items": {
+                                "$ref": "#/components/schemas/InlineCommentQuoteCandidate"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -6452,6 +6545,16 @@
           },
           "404": {
             "description": "The page does not exist, or the caller may not view it. The two cases are deliberately indistinguishable (code `notfound_or_forbidden`).\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorV3"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "With `markdownQuote`: `revisionId` is not the latest revision of the page (code `inline-comment-revision-outdated`). Read the page again and retry.\n",
             "content": {
               "application/json": {
                 "schema": {

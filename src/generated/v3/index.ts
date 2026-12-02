@@ -724,7 +724,7 @@ export const getGrowirestapiv3 = () => {
   };
 
   /**
- * Creates an origin inline comment anchored to a passage of the page body. See `InlineCommentAnchor` for how the anchor is measured and how it is used when the page is displayed. Requires login, or an access token with the scope `write:features:page`, and permission to view the page. Not available through a share link. Read-only users are refused unless read-only users are allowed to comment.
+ * Creates an origin inline comment anchored to a passage of the page body. The passage is given in one of two ways: an anchor measured against the rendered text (`CreateInlineCommentByAnchorRequest`; see `InlineCommentAnchor` for how the anchor is measured and used when the page is displayed), or a part of the body markdown, from which the server computes the anchor (`CreateInlineCommentByMarkdownQuoteRequest`). Requires login, or an access token with the scope `write:features:page`, and permission to view the page. Not available through a share link. Read-only users are refused unless read-only users are allowed to comment.
 
  * @summary Create an inline comment
  */
