@@ -1,5 +1,11 @@
 ## [2025-06-02] - SDK Update
 
+## 1.17.0
+
+### Minor Changes
+
+- [#46](https://github.com/growilabs/growi-sdk-typescript/pull/46) [`c9d5ead`](https://github.com/growilabs/growi-sdk-typescript/commit/c9d5ead3466ce4754d1a5c681c5782e83fa2514d) Thanks [@github-actions](https://github.com/apps/github-actions)! - SDK generated from OpenAPI spec update.
+
 ## 1.16.0
 
 ### Minor Changes
